@@ -1,10 +1,14 @@
 """Geoapify Geocoding Autocomplete API integration service."""
+import hashlib
 import math
 from typing import Any
 
 import requests
 from django.conf import settings
+from django.core.cache import cache
 from rest_framework import status
+
+from api.http_client import HttpClientError, RetryConfig, resilient_request
 
 
 class LocationServiceError(Exception):
@@ -140,8 +144,15 @@ def search_locations(query: str, limit: int = 6) -> list[dict[str, Any]]:
     timeout_seconds = float(getattr(settings, "GEOAPIFY_TIMEOUT_SECONDS", 6.0))
     endpoint = f"{base_url}/geocode/autocomplete"
 
+    cache_sig = hashlib.sha256(f"{query.strip().lower()}|{limit}".encode("utf-8")).hexdigest()[:16]
+    cache_key = f"routewise:geo:{cache_sig}"
+    cached = cache.get(cache_key)
+    if isinstance(cached, list):
+        return cached
+
     try:
-        response = requests.get(
+        response, _ = resilient_request(
+            "GET",
             endpoint,
             params={
                 "text": query,
@@ -150,21 +161,27 @@ def search_locations(query: str, limit: int = 6) -> list[dict[str, Any]]:
                 "apiKey": api_key,
             },
             headers={"Accept": "application/json"},
-            timeout=timeout_seconds,
+            request_fn=requests.get,
+            config=RetryConfig(
+                connect_timeout=min(3.0, timeout_seconds),
+                read_timeout=timeout_seconds,
+                max_retries=1,
+                base_delay_seconds=0.3,
+                total_budget_seconds=timeout_seconds + 2.0,
+            ),
         )
-    except requests.Timeout as exc:
-        raise ProviderTimeoutError() from exc
-    except requests.RequestException as exc:
+    except HttpClientError as exc:
+        if exc.kind == "timeout":
+            raise ProviderTimeoutError() from exc
+        if exc.kind == "auth_error":
+            raise ProviderAuthError() from exc
+        if exc.kind == "rate_limited":
+            raise ProviderRateLimitError() from exc
+        if exc.status_code is not None and exc.status_code >= 400:
+            raise ProviderResponseError(
+                f"Location provider returned status {exc.status_code}."
+            ) from exc
         raise ProviderResponseError() from exc
-
-    if response.status_code in (401, 403):
-        raise ProviderAuthError()
-    if response.status_code == 429:
-        raise ProviderRateLimitError()
-    if response.status_code >= 400:
-        raise ProviderResponseError(
-            f"Location provider returned status {response.status_code}."
-        )
 
     try:
         payload = response.json()
@@ -180,4 +197,5 @@ def search_locations(query: str, limit: int = 6) -> list[dict[str, Any]]:
         if parsed is not None:
             normalized.append(parsed)
 
+    cache.set(cache_key, normalized, timeout=300)
     return normalized

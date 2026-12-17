@@ -4,6 +4,7 @@ import type { ValidatedJourney } from "../../types/journey";
 import { Button } from "../common/Button";
 import { Card } from "../common/Card";
 import { StatusBadge } from "../common/StatusBadge";
+import { TruckProfileSummaryCard } from "./TruckProfileSummaryCard";
 
 export interface JourneyConfirmationProps {
   journey: ValidatedJourney;
@@ -96,6 +97,10 @@ export function JourneyConfirmation({
             {journey.load_weight_lb.toLocaleString("en-US")} lb
           </p>
         </div>
+
+        {journey.truck_profile ? (
+          <TruckProfileSummaryCard truckProfile={journey.truck_profile} />
+        ) : null}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-4">

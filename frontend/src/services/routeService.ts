@@ -3,7 +3,8 @@ import type { ValidatedJourney } from "../types/journey";
 import type { RouteGenerateResponse, RouteSelectResponse } from "../types/route";
 
 export async function generateRoutes(
-  journey: ValidatedJourney
+  journey: ValidatedJourney,
+  options?: { signal?: AbortSignal }
 ): Promise<RouteGenerateResponse> {
   try {
     const response = await apiClient.post<RouteGenerateResponse>(
@@ -15,13 +16,30 @@ export async function generateRoutes(
         departure_datetime: journey.departure_datetime,
         departure_timezone: journey.departure_timezone,
         load_weight_lb: journey.load_weight_lb,
+        truck_profile: journey.truck_profile,
       },
       {
-        timeout: 15000,
+        timeout: 45000,
+        signal: options?.signal,
       }
     );
-    return response.data;
+    const data = response.data;
+    if (!data || data.success !== true || !Array.isArray(data.routes)) {
+      throw {
+        kind: "server",
+        message: "Backend returned an incomplete or invalid route response.",
+      };
+    }
+    return data;
   } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "kind" in error &&
+      "message" in error
+    ) {
+      throw error;
+    }
     throw normalizeApiError(error);
   }
 }

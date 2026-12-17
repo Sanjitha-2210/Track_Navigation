@@ -1,19 +1,22 @@
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useActiveJourney } from "../context/ActiveJourneyContext";
 import { Button, Card, EmptyState, SectionHeader, StatusBadge } from "../components/common";
+import { RiskAssessmentBreakdown } from "../components/weather";
 import type { ValidatedJourney } from "../types/journey";
 import type { WeatherAnalyzeResponse } from "../types/weather";
 
 export function RiskAnalyticsPage() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { activeJourney, weatherAnalysis } = useActiveJourney();
   const state = location.state as {
     validatedJourney?: ValidatedJourney;
     analysis?: WeatherAnalyzeResponse;
   } | null;
 
-  const journey = state?.validatedJourney ?? null;
-  const analysis = state?.analysis ?? null;
+  const journey = state?.validatedJourney ?? activeJourney;
+  const analysis = state?.analysis ?? weatherAnalysis;
 
   if (!journey || !analysis) {
     return (
@@ -99,56 +102,42 @@ export function RiskAnalyticsPage() {
       </Card>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {analysis.routes.map((route) => (
-          <Card key={route.route_id} padding="lg" className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-base font-bold text-[#101B2D]">
-                {route.route_name}
-              </h2>
-              {route.is_recommended_safe_route ? (
-                <StatusBadge label="Recommended" tone="success" />
-              ) : null}
-            </div>
-            <dl className="space-y-1.5 text-xs">
-              <div className="flex justify-between">
-                <dt className="text-[#64748B]">Peak Risk Level</dt>
-                <dd className="font-bold text-[#101B2D]">
-                  {route.risk_summary.overall_risk_level}
-                </dd>
+        {analysis.routes.map((route) =>
+          route.risk_assessment ? (
+            <RiskAssessmentBreakdown key={route.route_id} route={route} />
+          ) : (
+            <Card key={route.route_id} padding="lg" className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-base font-bold text-[#101B2D]">
+                  {route.route_name}
+                </h2>
+                {route.is_recommended_safe_route ? (
+                  <StatusBadge label="Recommended" tone="success" />
+                ) : null}
               </div>
-              <div className="flex justify-between">
-                <dt className="text-[#64748B]">Average Risk Score</dt>
-                <dd className="font-bold text-[#101B2D]">
-                  {route.risk_summary.average_risk_score} / 100
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-[#64748B]">Severe-Risk Miles</dt>
-                <dd className="font-bold text-[#101B2D]">
-                  {route.risk_summary.severe_risk_miles} mi
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-[#64748B]">High-Risk Miles</dt>
-                <dd className="font-bold text-[#101B2D]">
-                  {route.risk_summary.high_risk_miles} mi
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-[#64748B]">No-Travel Miles</dt>
-                <dd className="font-bold text-[#101B2D]">
-                  {route.risk_summary.no_travel_miles} mi
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-[#64748B]">Travel Duration</dt>
-                <dd className="font-bold text-[#101B2D]">
-                  {route.duration_formatted}
-                </dd>
-              </div>
-            </dl>
-          </Card>
-        ))}
+              <dl className="space-y-1.5 text-xs">
+                <div className="flex justify-between">
+                  <dt className="text-[#64748B]">Peak Risk Level</dt>
+                  <dd className="font-bold text-[#101B2D]">
+                    {route.risk_summary.overall_risk_level}
+                  </dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-[#64748B]">Average Risk Score</dt>
+                  <dd className="font-bold text-[#101B2D]">
+                    {route.risk_summary.average_risk_score} / 100
+                  </dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-[#64748B]">Travel Duration</dt>
+                  <dd className="font-bold text-[#101B2D]">
+                    {route.duration_formatted}
+                  </dd>
+                </div>
+              </dl>
+            </Card>
+          )
+        )}
       </div>
     </div>
   );

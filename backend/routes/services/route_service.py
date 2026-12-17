@@ -80,12 +80,17 @@ def process_osrm_routes(
 
         legs = raw.get("legs")
         route_letter = chr(ord("a") + idx)
+        provider = str(raw.get("provider") or "osrm")
+        routing_mode = str(raw.get("routing_mode") or (
+            "truck" if provider == "valhalla" else "standard_driving"
+        ))
 
         processed.append(
             {
                 "route_id": f"{journey_id}-route-{route_letter}",
                 "route_name": ROUTE_LABELS[idx],
-                "provider": "osrm",
+                "provider": provider,
+                "routing_mode": routing_mode,
                 "distance_meters": distance_meters,
                 "distance_km": distance_km,
                 "duration_seconds": duration_seconds,

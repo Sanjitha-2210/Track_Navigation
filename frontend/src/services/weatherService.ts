@@ -3,7 +3,7 @@ import type { ValidatedJourney } from "../types/journey";
 import type { RouteOption } from "../types/route";
 import type { WeatherAnalyzeResponse } from "../types/weather";
 
-const WEATHER_ANALYZE_TIMEOUT_MS = 35000;
+const WEATHER_ANALYZE_TIMEOUT_MS = 60000;
 const inFlightWeatherRequests = new Map<string, Promise<WeatherAnalyzeResponse>>();
 
 export async function analyzeWeatherAndRisk(params: {
@@ -26,6 +26,8 @@ export async function analyzeWeatherAndRisk(params: {
           interval_miles: params.intervalMiles,
           journey: params.journey,
           routes: params.routes,
+          truck_profile: params.journey.truck_profile,
+          include_restrictions: true,
         },
         {
           timeout: WEATHER_ANALYZE_TIMEOUT_MS,

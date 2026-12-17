@@ -1,14 +1,16 @@
 """Automated tests for Open-Meteo integration, checkpoint sampling, and risk engine."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+import logging
 import tempfile
 import time
 from unittest.mock import MagicMock, patch
 
 import requests
+from django.conf import settings
 from django.core.cache import cache
 from django.core.cache.backends.filebased import FileBasedCache
-from django.test import SimpleTestCase, override_settings
+from django.test import TestCase, override_settings
 from rest_framework import status
 from rest_framework.test import APIClient
 
@@ -64,7 +66,7 @@ def _mock_open_meteo_payload(
     }
 
 
-class OpenMeteoWeatherTests(SimpleTestCase):
+class OpenMeteoWeatherTests(TestCase):
     """Comprehensive tests for Open-Meteo integration across Indian corridors."""
 
     def setUp(self) -> None:
@@ -313,13 +315,18 @@ class OpenMeteoWeatherTests(SimpleTestCase):
     def test_open_meteo_request_instrumentation_logs_miss_and_hit(
         self, mock_get: MagicMock
     ) -> None:
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.json.return_value = [
-            _mock_open_meteo_payload(),
-            _mock_open_meteo_payload(),
-        ]
-        mock_get.return_value = mock_resp
+        def _dynamic_resp(*_args, **kwargs):
+            lat_count = len(str(kwargs["params"]["latitude"]).split(","))
+            r = MagicMock()
+            r.status_code = 200
+            r.json.return_value = (
+                _mock_open_meteo_payload()
+                if lat_count == 1
+                else [_mock_open_meteo_payload() for _ in range(lat_count)]
+            )
+            return r
+
+        mock_get.side_effect = _dynamic_resp
 
         checkpoints = [
             {
@@ -438,7 +445,7 @@ class OpenMeteoWeatherTests(SimpleTestCase):
 
         # Corrupted cache entry is ignored and safely re-fetched when checkpoints are uncached
         cache.clear()
-        cache.set("routewise:weather:cache-test-001:50:35000.0", {"success": False}, timeout=60)
+        cache.set("routewise:weather:v2:cache-test-001:50:35000.0", {"success": False}, timeout=60)
         payload_50mi = {**base_payload, "interval_miles": 50}
         resp4 = self.client.post("/api/v1/weather/analyze/", data=payload_50mi, format="json")
         self.assertEqual(resp4.status_code, status.HTTP_200_OK)
@@ -542,3 +549,73 @@ class OpenMeteoWeatherTests(SimpleTestCase):
 
         self.assertEqual(len(results), 4)
         self.assertEqual(mock_get.call_count, 1)
+
+    @patch("weather.services.open_meteo_service.requests.get")
+    def test_logging_config_and_route_cache_hit_telemetry(
+        self, mock_get: MagicMock
+    ) -> None:
+        loggers_cfg = settings.LOGGING.get("loggers", {})
+        for logger_name in (
+            "weather.open_meteo",
+            "weather.services.open_meteo_service",
+            "weather.views",
+        ):
+            self.assertIn(logger_name, loggers_cfg)
+            self.assertEqual(loggers_cfg[logger_name]["level"], "INFO")
+            self.assertIn("console", loggers_cfg[logger_name]["handlers"])
+            py_logger = logging.getLogger(logger_name)
+            self.assertEqual(py_logger.getEffectiveLevel(), logging.INFO)
+
+        def _dynamic_resp(*_args, **kwargs):
+            lat_count = len(str(kwargs["params"]["latitude"]).split(","))
+            r = MagicMock()
+            r.status_code = 200
+            r.json.return_value = (
+                _mock_open_meteo_payload()
+                if lat_count == 1
+                else [_mock_open_meteo_payload() for _ in range(lat_count)]
+            )
+            return r
+
+        mock_get.side_effect = _dynamic_resp
+
+        payload = {
+            "journey_id": "log-test-001",
+            "interval_miles": 50,
+            "journey": {
+                "departure_datetime": "2026-12-20T08:00:00+05:30",
+                "departure_timezone": "Asia/Kolkata",
+                "load_weight_lb": 35000,
+            },
+            "routes": [
+                {
+                    "route_id": "log-route-1",
+                    "route_name": "Route 1",
+                    "distance_km": 100.0,
+                    "distance_meters": 100000.0,
+                    "duration_seconds": 3600.0,
+                    "duration_formatted": "1h",
+                    "estimated_arrival_datetime": "2026-12-20T09:00:00+05:30",
+                    "geometry": {
+                        "type": "LineString",
+                        "coordinates": [[77.5946, 12.9716], [78.4867, 17.3850]],
+                    },
+                }
+            ],
+        }
+
+        resp1 = self.client.post("/api/v1/weather/analyze/", data=payload, format="json")
+        self.assertEqual(resp1.status_code, status.HTTP_200_OK)
+
+        with self.assertLogs("weather.views", level="INFO") as view_logs:
+            resp2 = self.client.post("/api/v1/weather/analyze/", data=payload, format="json")
+
+        self.assertEqual(resp2.status_code, status.HTTP_200_OK)
+        self.assertEqual(mock_get.call_count, 1)
+        joined = "\n".join(view_logs.output)
+        self.assertIn("route_weather_cache_hit", joined)
+        self.assertIn("cache=HIT", joined)
+        self.assertIn("coordinates=0", joined)
+        self.assertIn("attempts=0", joined)
+        self.assertIn("http_status=200", joined)
+        self.assertIn("estimated_api_calls=0", joined)

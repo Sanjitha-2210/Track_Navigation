@@ -1,11 +1,13 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { DashboardLayout } from "./components/layout";
+import { ActiveJourneyProvider } from "./context/ActiveJourneyContext";
 import { useBackendHealth } from "./hooks/useBackendHealth";
 import { ComingSoonPage } from "./pages/ComingSoonPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { PlanJourneyPage } from "./pages/PlanJourneyPage";
 import { RiskAnalyticsPage } from "./pages/RiskAnalyticsPage";
 import { RouteResultsPage } from "./pages/RouteResultsPage";
+import { TruckProfilesPage } from "./pages/TruckProfilesPage";
 import { WeatherIntelligencePage } from "./pages/WeatherIntelligencePage";
 import { NAV_ITEMS } from "./utils/sampleData";
 
@@ -39,6 +41,7 @@ function AppShell() {
             />
           }
         />
+        <Route path="/truck-profiles" element={<TruckProfilesPage />} />
         <Route path="/plan-journey" element={<PlanJourneyPage />} />
         <Route path="/route-analysis" element={<RouteResultsPage />} />
         <Route path="/weather-intelligence" element={<WeatherIntelligencePage />} />
@@ -46,6 +49,7 @@ function AppShell() {
         {NAV_ITEMS.filter(
           (item) =>
             item.path !== "/" &&
+            item.path !== "/truck-profiles" &&
             item.path !== "/plan-journey" &&
             item.path !== "/route-analysis" &&
             item.path !== "/weather-intelligence" &&
@@ -66,7 +70,9 @@ function AppShell() {
 export function App() {
   return (
     <BrowserRouter>
-      <AppShell />
+      <ActiveJourneyProvider>
+        <AppShell />
+      </ActiveJourneyProvider>
     </BrowserRouter>
   );
 }

@@ -1,4 +1,5 @@
 import type { ValidatedJourney } from "./journey";
+import type { RouteRestrictionEvaluation } from "./weather";
 
 export interface RouteStep {
   road_name: string;
@@ -17,6 +18,8 @@ export interface RouteOption {
   route_id: string;
   route_name: string;
   provider: string;
+  routing_mode?: string;
+  restriction_verification_status?: string;
   distance_meters: number;
   distance_km: number;
   duration_seconds: number;
@@ -30,6 +33,16 @@ export interface RouteOption {
   delta_duration_minutes: number;
   preliminary_score: number;
   badges: string[];
+  restrictions?: RouteRestrictionEvaluation;
+  truck_compatibility?: {
+    status: string;
+    verification_status: string;
+    eligible_for_truck: boolean;
+    violation_count: number;
+    warning_count: number;
+  };
+  warnings?: string[];
+  recommendation_reasons?: string[];
 }
 
 export interface RouteComparisonSummary {
@@ -41,7 +54,18 @@ export interface RouteComparisonSummary {
 
 export interface RouteGenerateResponse {
   success: boolean;
+  request_id?: string;
+  status?: string;
   journey_id: string;
+  routing_provider?: string;
+  routing_mode?: string;
+  recommended_route_id?: string | null;
+  restriction_verification_status?: string;
+  warnings?: string[];
+  processing_metadata?: {
+    total_duration_ms: number;
+    stages_ms: Record<string, number>;
+  };
   routes: RouteOption[];
   comparison: RouteComparisonSummary;
   alternatives_count: number;

@@ -5,9 +5,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PlanJourneyPage } from "../PlanJourneyPage";
 import * as locationService from "../../services/locationService";
 import * as journeyService from "../../services/journeyService";
+import * as routeService from "../../services/routeService";
+import * as truckProfileService from "../../services/truckProfileService";
+import * as weatherService from "../../services/weatherService";
 
 vi.mock("../../services/locationService");
 vi.mock("../../services/journeyService");
+vi.mock("../../services/routeService");
+vi.mock("../../services/truckProfileService");
+vi.mock("../../services/weatherService");
 
 const COIMBATORE_SUGGESTION = {
   id: "here:coimbatore",
@@ -39,6 +45,10 @@ function renderJourneyPage() {
         <Route
           path="/route-analysis"
           element={<div>Route Analysis Placeholder</div>}
+        />
+        <Route
+          path="/weather-intelligence"
+          element={<div>Weather Comparison Placeholder</div>}
         />
       </Routes>
     </MemoryRouter>
@@ -75,21 +85,27 @@ describe("PlanJourneyPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(locationService.searchLocations).mockResolvedValue([]);
+    vi.mocked(truckProfileService.listSavedTruckProfiles).mockResolvedValue([]);
   });
 
-  it("renders header, 4-step progress, and disables submission initially", () => {
+  it("renders inline workflow steps and disables submission initially", () => {
     renderJourneyPage();
-    expect(screen.getByText("Plan Your Journey")).toBeInTheDocument();
-    expect(screen.getByText("Journey Details")).toBeInTheDocument();
-    expect(screen.getByText("Route Options")).toBeInTheDocument();
-    expect(screen.getByText("Weather Analysis")).toBeInTheDocument();
-    expect(screen.getByText("Risk Assessment")).toBeInTheDocument();
+    expect(screen.getByText("Plan a Safer Truck Route")).toBeInTheDocument();
+    expect(screen.getByText(/1\. Journey Details/)).toBeInTheDocument();
+    expect(screen.getByText(/2\. Route Options/)).toBeInTheDocument();
+    expect(screen.getByText(/3\. Weather Analysis/)).toBeInTheDocument();
+    expect(screen.getByText(/4\. Risk Assessment/)).toBeInTheDocument();
+    expect(screen.queryByText(/Upcoming/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Open-Meteo: Ready/i)).not.toBeInTheDocument();
 
     expect(
       screen.getByRole("button", { name: /Validate & Submit/i })
     ).toBeDisabled();
     expect(
       screen.getByRole("button", { name: /Review Journey/i })
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: /Calculate Safer Routes/i })
     ).toBeDisabled();
   });
 
@@ -115,7 +131,7 @@ describe("PlanJourneyPage", () => {
     expect(destInput.value).toBe("Coimbatore Hub");
   });
 
-  it("validates past departure date and invalid load weight", async () => {
+  it("validates past departure date", async () => {
     const user = userEvent.setup();
     renderJourneyPage();
 
@@ -139,21 +155,6 @@ describe("PlanJourneyPage", () => {
     // Restore valid future date
     await user.clear(dateInput);
     await user.type(dateInput, "2027-01-15");
-
-    // Zero load weight
-    const weightInput = screen.getByLabelText("Cargo / Load Weight (lb)");
-    await user.clear(weightInput);
-    await user.type(weightInput, "0");
-
-    expect(
-      screen.getByText(
-        "Load weight must be a positive number greater than 0 lb."
-      )
-    ).toBeInTheDocument();
-    expect(submitBtn).toBeDisabled();
-
-    // Quick preset restores valid weight
-    await user.click(screen.getByRole("button", { name: "40,000 lb" }));
     expect(submitBtn).toBeEnabled();
   });
 
@@ -255,5 +256,150 @@ describe("PlanJourneyPage", () => {
         screen.getByText("Backend rejected departure time.")
       ).toBeInTheDocument();
     });
+  });
+
+  it("displays entered truck profile details on the Review Journey card", async () => {
+    const user = userEvent.setup();
+    renderJourneyPage();
+    await selectOriginAndDestination(user);
+
+    await user.click(screen.getByRole("button", { name: /Review Journey/i }));
+
+    expect(await screen.findByText("Review Journey Details")).toBeInTheDocument();
+    expect(screen.getByText("Truck Profile")).toBeInTheDocument();
+    expect(screen.getByText("Semi-Trailer (Articulated)")).toBeInTheDocument();
+    expect(screen.getByText("Loaded")).toBeInTheDocument();
+    expect(screen.getByText(/4 m × 2\.5 m × 16 m/)).toBeInTheDocument();
+    expect(screen.getByText(/5 axles/)).toBeInTheDocument();
+  });
+
+  it("populates truck profile when selecting a saved truck", async () => {
+    const user = userEvent.setup();
+    vi.mocked(truckProfileService.listSavedTruckProfiles).mockResolvedValueOnce([
+      {
+        id: "tp-saved-1",
+        name: "TN-37-BK-4421 (Volvo FH16)",
+        truck_type: "container",
+        height_m: 4.2,
+        width_m: 2.5,
+        length_m: 16.5,
+        tare_weight_kg: 14000,
+        payload_capacity_kg: 28000,
+        actual_payload_kg: 28000,
+        gross_weight_kg: null,
+        effective_gvw_kg: 42000,
+        effective_gvw_lb: 92594,
+        axle_count: 6,
+        max_axle_load_kg: null,
+        is_loaded: true,
+        dimensions_specified: true,
+      },
+    ]);
+
+    renderJourneyPage();
+    await selectOriginAndDestination(user);
+
+    const selector = await screen.findByLabelText(/Select Saved Truck/i);
+    await waitFor(() => {
+      expect(
+        screen.getByRole("option", {
+          name: /TN-37-BK-4421 \(Volvo FH16\)/i,
+        })
+      ).toBeInTheDocument();
+    });
+
+    await user.selectOptions(selector, "tp-saved-1");
+    await user.click(screen.getByRole("button", { name: /Review Journey/i }));
+
+    expect(await screen.findByText("Container Carrier")).toBeInTheDocument();
+    expect(screen.getByText(/4\.2 m × 2\.5 m × 16\.5 m/)).toBeInTheDocument();
+    expect(screen.getByText(/6 axles/)).toBeInTheDocument();
+  });
+
+  it("executes Calculate Safer Routes end-to-end pipeline and opens comparison", async () => {
+    const user = userEvent.setup();
+    const validatedJourney = {
+      journey_id: "e2e-journey-1",
+      origin: {
+        id: COIMBATORE_SUGGESTION.id,
+        name: COIMBATORE_SUGGESTION.title,
+        address: COIMBATORE_SUGGESTION.address,
+        city: COIMBATORE_SUGGESTION.city,
+        state: COIMBATORE_SUGGESTION.state,
+        country: COIMBATORE_SUGGESTION.country,
+        latitude: COIMBATORE_SUGGESTION.latitude,
+        longitude: COIMBATORE_SUGGESTION.longitude,
+      },
+      destination: {
+        id: CHENNAI_SUGGESTION.id,
+        name: CHENNAI_SUGGESTION.title,
+        address: CHENNAI_SUGGESTION.address,
+        city: CHENNAI_SUGGESTION.city,
+        state: CHENNAI_SUGGESTION.state,
+        country: CHENNAI_SUGGESTION.country,
+        latitude: CHENNAI_SUGGESTION.latitude,
+        longitude: CHENNAI_SUGGESTION.longitude,
+      },
+      departure_datetime: "2026-12-20T08:00:00+05:30",
+      departure_timezone: "Asia/Kolkata",
+      load_weight_lb: 44092,
+      validation_status: "valid" as const,
+    };
+
+    vi.mocked(journeyService.validateJourney).mockResolvedValueOnce({
+      success: true,
+      message: "Journey details validated successfully.",
+      next_step: "route_generation",
+      journey: validatedJourney,
+    });
+    vi.mocked(routeService.generateRoutes).mockResolvedValueOnce({
+      success: true,
+      journey_id: "e2e-journey-1",
+      routes: [],
+      alternatives_count: 0,
+      alternatives_notice: null,
+      comparison: {
+        shortest_route_id: null,
+        fastest_route_id: null,
+        preliminary_recommended_route_id: null,
+        scoring_method: "safety_first",
+      },
+      truck_notice: "Standard road routing",
+    });
+    vi.mocked(weatherService.analyzeWeatherAndRisk).mockResolvedValueOnce({
+      success: true,
+      journey_id: "e2e-journey-1",
+      interval_miles: 25,
+      load_weight_lb: 44092,
+      routes: [],
+      recommendation: {
+        recommended_route_id: null,
+        route_name: null,
+        recommendation_status: "NO_SUITABLE_ROUTE",
+        no_suitable_route: true,
+        confidence: "LOW",
+        data_coverage: "UNKNOWN",
+        reason: "No candidate routes returned.",
+        selection_reasons: [],
+        rejected_routes: [],
+        ranked_routes: [],
+        ranking_criteria: [],
+      },
+      attribution: "Weather data by Open-Meteo.com",
+      heatmap_hours: [],
+    });
+
+    renderJourneyPage();
+    await selectOriginAndDestination(user);
+    await user.click(
+      screen.getByRole("button", { name: /Calculate Safer Routes/i })
+    );
+
+    expect(
+      await screen.findByText("Weather Comparison Placeholder")
+    ).toBeInTheDocument();
+    expect(journeyService.validateJourney).toHaveBeenCalledTimes(1);
+    expect(routeService.generateRoutes).toHaveBeenCalledTimes(1);
+    expect(weatherService.analyzeWeatherAndRisk).toHaveBeenCalledTimes(1);
   });
 });

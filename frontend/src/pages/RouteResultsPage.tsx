@@ -1,5 +1,7 @@
+import { useEffect } from "react";
 import { AlertTriangle, Compass } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useActiveJourney } from "../context/ActiveJourneyContext";
 import {
   Button,
   Card,
@@ -18,13 +20,24 @@ import type { ValidatedJourney } from "../types/journey";
 export function RouteResultsPage() {
   const location = useLocation();
   const navigate = useNavigate();
+  const {
+    activeJourney,
+    weatherAnalysis,
+    setActiveJourney,
+    setActiveRoutes,
+    setSelectedRoute,
+  } = useActiveJourney();
   const state = location.state as { validatedJourney?: ValidatedJourney } | null;
-  const journey = state?.validatedJourney ?? null;
+  const journey = state?.validatedJourney ?? activeJourney;
 
   const {
     routes,
     alternativesNotice,
     truckNotice,
+    routingProvider,
+    routingMode,
+    verificationStatus,
+    warnings,
     selectedRouteId,
     setSelectedRouteId,
     expandedRouteId,
@@ -37,6 +50,62 @@ export function RouteResultsPage() {
     retry,
     confirmSelectedRoute,
   } = useRouteGeneration(journey);
+
+  useEffect(() => {
+    if (journey && activeJourney?.journey_id !== journey.journey_id) {
+      setActiveJourney(journey);
+    }
+  }, [journey, activeJourney?.journey_id, setActiveJourney]);
+
+  useEffect(() => {
+    if (routes.length > 0) {
+      setActiveRoutes(routes);
+    }
+  }, [routes, setActiveRoutes]);
+
+  useEffect(() => {
+    if (confirmedSelection?.selected_route) {
+      setSelectedRoute(confirmedSelection.selected_route);
+    }
+  }, [confirmedSelection, setSelectedRoute]);
+
+  const enrichedRoutes =
+    weatherAnalysis && journey && weatherAnalysis.journey_id === journey.journey_id
+      ? routes.map((route) => {
+          const matched = weatherAnalysis.routes.find(
+            (wr) => wr.route_id === route.route_id
+          );
+          return matched?.restrictions && !route.restrictions
+            ? { ...route, restrictions: matched.restrictions }
+            : route;
+        })
+      : routes;
+
+  const hasVerifiedRestrictions = enrichedRoutes.some((r) => Boolean(r.restrictions));
+  const hasViolation = enrichedRoutes.some(
+    (r) => r.restrictions?.status === "VIOLATION"
+  );
+  const isTruckRouted =
+    routingMode === "truck" || routingProvider === "valhalla";
+  const isDataUnavailable = verificationStatus === "DATA_UNAVAILABLE";
+
+  const noticeLabel = hasViolation
+    ? "Truck Route Warning:"
+    : isTruckRouted && isDataUnavailable
+      ? "Truck-Aware Routing (Partial Verification):"
+      : isTruckRouted && (verificationStatus === "VERIFIED_COMPATIBLE" || hasVerifiedRestrictions)
+        ? "Truck-Aware Routing Active:"
+        : isTruckRouted
+          ? "Truck-Aware Routing (Partial Verification):"
+          : hasVerifiedRestrictions
+            ? "Truck Restriction Check:"
+            : "Standard Road-Routing Notice:";
+
+  const isGreenBanner =
+    !hasViolation &&
+    !isDataUnavailable &&
+    (isTruckRouted || hasVerifiedRestrictions) &&
+    verificationStatus !== "UNKNOWN";
 
   if (!journey) {
     return (
@@ -85,23 +154,44 @@ export function RouteResultsPage() {
       {/* Top Journey Summary */}
       <RouteSummary journey={journey} />
 
-      {/* Mandatory Truck-Routing Limitation Notice */}
+      {/* Truck-Routing & Restriction Status Notice */}
       <div
         role="note"
-        className="flex items-start gap-2.5 rounded-xl border border-[#F2A93B]/45 bg-[#F2A93B]/10 px-4 py-3 text-xs text-[#101B2D]"
+        className={`flex items-start gap-2.5 rounded-xl border px-4 py-3 text-xs text-[#101B2D] ${
+          hasViolation
+            ? "border-red-300 bg-red-50"
+            : isGreenBanner
+              ? "border-[#16A36A]/40 bg-[#16A36A]/10"
+              : "border-[#F2A93B]/45 bg-[#F2A93B]/10"
+        }`}
       >
         <AlertTriangle
-          className="mt-0.5 h-4 w-4 shrink-0 text-[#9A610A]"
+          className={`mt-0.5 h-4 w-4 shrink-0 ${
+            hasViolation
+              ? "text-red-600"
+              : isGreenBanner
+                ? "text-[#117A4F]"
+                : "text-[#9A610A]"
+          }`}
           aria-hidden="true"
         />
-        <p>
-          <strong>Standard Road-Routing Notice:</strong> {truckNotice}
-        </p>
+        <div className="space-y-1">
+          <p>
+            <strong>{noticeLabel}</strong> {truckNotice}
+          </p>
+          {warnings.length > 0 ? (
+            <ul className="list-disc pl-4 text-[11px] text-[#475569]">
+              {warnings.map((w, idx) => (
+                <li key={idx}>{w}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
       </div>
 
       {isLoading ? (
         <div className="space-y-4">
-          <LoadingState label="Generating alternative routes via OSRM..." />
+          <LoadingState label="Computing truck-aware routes & road restrictions..." />
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
             <div className="h-80 animate-pulse rounded-xl border border-[#E2E8F0] bg-white xl:col-span-2" />
             <div className="h-80 animate-pulse rounded-xl border border-[#E2E8F0] bg-white" />
@@ -138,14 +228,14 @@ export function RouteResultsPage() {
             <RouteMap
               origin={journey.origin}
               destination={journey.destination}
-              routes={routes}
+              routes={enrichedRoutes}
               selectedRouteId={selectedRouteId}
             />
           </div>
 
           <div>
             <RouteComparison
-              routes={routes}
+              routes={enrichedRoutes}
               alternativesNotice={alternativesNotice}
               selectedRouteId={selectedRouteId}
               expandedRouteId={expandedRouteId}

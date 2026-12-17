@@ -43,9 +43,11 @@ INSTALLED_APPS = [
     "journeys",
     "routes",
     "weather",
+    "restrictions",
 ]
 
 MIDDLEWARE = [
+    "api.middleware.RequestIdMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -127,6 +129,15 @@ HERE_GEOCODE_BASE_URL = os.getenv(
     "HERE_GEOCODE_BASE_URL", "https://geocode.search.hereapi.com/v1"
 )
 WEATHER_PROVIDER = os.getenv("WEATHER_PROVIDER", "open_meteo").strip()
+WEATHER_PRIMARY_PROVIDER = os.getenv("WEATHER_PRIMARY_PROVIDER", "open_meteo").strip()
+WEATHER_FALLBACK_PROVIDER = os.getenv("WEATHER_FALLBACK_PROVIDER", "weatherapi").strip()
+WEATHERAPI_API_KEY = os.getenv("WEATHERAPI_API_KEY", "").strip()
+WEATHERAPI_BASE_URL = os.getenv(
+    "WEATHERAPI_BASE_URL", "https://api.weatherapi.com/v1"
+).strip()
+WEATHERAPI_TIMEOUT_SECONDS = float(os.getenv("WEATHERAPI_TIMEOUT_SECONDS", "10.0"))
+WEATHERAPI_FORECAST_DAYS = int(os.getenv("WEATHERAPI_FORECAST_DAYS", "3"))
+WEATHERAPI_CACHE_TTL_SECONDS = int(os.getenv("WEATHERAPI_CACHE_TTL_SECONDS", "900"))
 OPEN_METEO_BASE_URL = os.getenv(
     "OPEN_METEO_BASE_URL", "https://api.open-meteo.com/v1"
 ).strip()
@@ -141,10 +152,21 @@ OPEN_METEO_DEFAULT_TIMEZONE = os.getenv(
 OPEN_METEO_CACHE_TTL_SECONDS = int(
     os.getenv("OPEN_METEO_CACHE_TTL_SECONDS", "900")
 )
+ROUTING_PROVIDER = os.getenv("ROUTING_PROVIDER", "valhalla").strip().lower()
+VALHALLA_BASE_URL = os.getenv(
+    "VALHALLA_BASE_URL", "https://valhalla1.openstreetmap.de"
+).strip()
+VALHALLA_TIMEOUT_SECONDS = float(os.getenv("VALHALLA_TIMEOUT_SECONDS", "15.0"))
+ROUTING_CACHE_TTL_SECONDS = int(os.getenv("ROUTING_CACHE_TTL_SECONDS", "1800"))
 OSRM_BASE_URL = os.getenv(
     "OSRM_BASE_URL", "https://router.project-osrm.org"
 ).strip()
-OSRM_TIMEOUT_SECONDS = float(os.getenv("OSRM_TIMEOUT_SECONDS", "12.0"))
+OSRM_TIMEOUT_SECONDS = float(os.getenv("OSRM_TIMEOUT_SECONDS", "8.0"))
+OVERPASS_BASE_URL = os.getenv(
+    "OVERPASS_BASE_URL", "https://overpass-api.de/api/interpreter"
+).strip()
+OVERPASS_TIMEOUT_SECONDS = float(os.getenv("OVERPASS_TIMEOUT_SECONDS", "15.0"))
+OVERPASS_CACHE_TTL_SECONDS = int(os.getenv("OVERPASS_CACHE_TTL_SECONDS", "1800"))
 
 # Persistent local file-based cache so route and weather caches survive dev server restarts
 DJANGO_CACHE_DIR = Path(
@@ -160,4 +182,84 @@ CACHES = {
             "CULL_FREQUENCY": 4,
         },
     }
+}
+
+# Structured console logging for weather telemetry and cache diagnostics
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "weather_structured": {
+            "format": "[%(asctime)s] %(levelname)s %(name)s %(message)s",
+            "datefmt": "%Y-%m-%dT%H:%M:%SZ",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "weather_structured",
+        },
+    },
+    "loggers": {
+        "weather.open_meteo": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        "weather.services.open_meteo_service": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        "weather.views": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        "weather.weatherapi": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        "weather.provider": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        "restrictions.overpass": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        "restrictions.views": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        "routes.valhalla": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        "routes.osrm": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        "routes.views": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        "api.http_client": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        "api.performance": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+    },
 }

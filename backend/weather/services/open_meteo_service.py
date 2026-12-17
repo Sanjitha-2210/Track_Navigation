@@ -284,6 +284,10 @@ def _extract_weather_at_index(hourly: dict[str, Any], idx: int) -> dict[str, Any
         "visibility_m": round(visibility_m, 0) if visibility_m is not None else None,
         "cape": round(cape, 1) if cape is not None else None,
         "weather_code": weather_code,
+        "provider_used": "open_meteo",
+        "fallback_used": False,
+        "source_attribution": "Weather data by Open-Meteo.com (CC BY 4.0)",
+        "provider_status": "OK",
     }
 
 

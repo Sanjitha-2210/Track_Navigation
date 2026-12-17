@@ -63,6 +63,20 @@ export function RouteOptionCard({
         </div>
 
         <div className="flex flex-wrap gap-1.5">
+          {route.restrictions ? (
+            <StatusBadge
+              label={`Restrictions: ${route.restrictions.status}`}
+              tone={
+                route.restrictions.status === "VIOLATION"
+                  ? "danger"
+                  : route.restrictions.status === "WARNING"
+                    ? "warning"
+                    : route.restrictions.status === "COMPATIBLE"
+                      ? "success"
+                      : "neutral"
+              }
+            />
+          ) : null}
           {route.badges.map((badge) => (
             <StatusBadge
               key={badge}

@@ -16,6 +16,7 @@ import type { NavItemId } from "../../types/dashboard";
 
 const NAV_ICONS: Record<NavItemId, typeof LayoutDashboard> = {
   overview: LayoutDashboard,
+  "truck-profiles": Truck,
   "plan-journey": MapPin,
   "route-analysis": Compass,
   "weather-intelligence": CloudSun,

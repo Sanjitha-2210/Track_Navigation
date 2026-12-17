@@ -1,10 +1,17 @@
-"""OSRM routing provider integration service."""
+"""OSRM routing provider integration service (standard driving fallback)."""
+import hashlib
+import logging
 import math
 from typing import Any
 
 import requests
 from django.conf import settings
+from django.core.cache import cache
 from rest_framework import status
+
+from api.http_client import HttpClientError, RetryConfig, resilient_request
+
+logger = logging.getLogger("routes.osrm")
 
 
 class OsrmServiceError(Exception):
@@ -90,14 +97,28 @@ def fetch_osrm_routes(
     base_url = getattr(
         settings, "OSRM_BASE_URL", "https://router.project-osrm.org"
     ).rstrip("/")
-    read_timeout = float(getattr(settings, "OSRM_TIMEOUT_SECONDS", 12.0))
+    read_timeout = float(getattr(settings, "OSRM_TIMEOUT_SECONDS", 8.0))
+    cache_ttl = int(getattr(settings, "ROUTING_CACHE_TTL_SECONDS", 1800))
+
+    cache_sig = hashlib.sha256(
+        f"{base_url}|{origin_lat:.5f},{origin_lng:.5f}|{dest_lat:.5f},{dest_lng:.5f}|{alternatives}".encode(
+            "utf-8"
+        )
+    ).hexdigest()[:20]
+    cache_key = f"routewise:osrm:{cache_sig}"
+
+    cached = cache.get(cache_key)
+    if isinstance(cached, list) and cached:
+        logger.info("osrm_telemetry cache=HIT routes=%d", len(cached))
+        return cached
 
     # OSRM expects longitude,latitude ordering
     coord_segment = f"{origin_lng},{origin_lat};{dest_lng},{dest_lat}"
     endpoint = f"{base_url}/route/v1/driving/{coord_segment}"
 
     try:
-        response = requests.get(
+        response, telemetry = resilient_request(
+            "GET",
             endpoint,
             params={
                 "alternatives": alternatives,
@@ -106,15 +127,21 @@ def fetch_osrm_routes(
                 "geometries": "geojson",
             },
             headers={"Accept": "application/json"},
-            timeout=(4.0, read_timeout),
+            request_fn=requests.get,
+            config=RetryConfig(
+                connect_timeout=3.5,
+                read_timeout=read_timeout,
+                max_retries=1,
+                base_delay_seconds=0.4,
+                total_budget_seconds=read_timeout + 3.0,
+            ),
         )
-    except requests.Timeout as exc:
-        raise OsrmTimeoutError() from exc
-    except requests.RequestException as exc:
-        raise OsrmProviderError() from exc
-
-    if response.status_code >= 500:
-        raise OsrmProviderError()
+    except HttpClientError as exc:
+        if exc.kind == "timeout":
+            raise OsrmTimeoutError() from exc
+        if exc.status_code == 400:
+            raise OsrmProviderError("Routing request could not be processed for these coordinates.") from exc
+        raise OsrmProviderError(exc.message) from exc
 
     try:
         payload = response.json()
@@ -146,9 +173,22 @@ def fetch_osrm_routes(
         duration = route.get("duration")
         if not isinstance(distance, (int, float)) or not isinstance(duration, (int, float)):
             raise OsrmProviderError("Routing service returned invalid route metrics.")
-        valid_routes.append(route)
+        valid_routes.append(
+            {
+                **route,
+                "provider": "osrm",
+                "routing_mode": "standard_driving",
+            }
+        )
 
     if not valid_routes:
         raise OsrmNoRouteError()
 
+    cache.set(cache_key, valid_routes, timeout=cache_ttl)
+    logger.info(
+        "osrm_telemetry cache=MISS routes=%d attempts=%d elapsed_ms=%s",
+        len(valid_routes),
+        telemetry.get("attempts", 1),
+        telemetry.get("elapsed_ms", 0),
+    )
     return valid_routes

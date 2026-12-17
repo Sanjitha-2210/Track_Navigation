@@ -7,15 +7,29 @@ import type { WeatherAnalyzeResponse } from "../types/weather";
 
 export function useWeatherAnalysis(
   journey: ValidatedJourney | null,
-  routes?: RouteOption[]
+  routes?: RouteOption[],
+  initialData?: WeatherAnalyzeResponse | null
 ) {
   const [intervalMiles, setIntervalMiles] = useState<10 | 25 | 50>(25);
-  const [data, setData] = useState<WeatherAnalyzeResponse | null>(null);
-  const [activeRouteId, setActiveRouteId] = useState<string | null>(null);
+  const matchingInitial =
+    initialData &&
+    journey &&
+    initialData.journey_id === journey.journey_id &&
+    initialData.interval_miles === intervalMiles
+      ? initialData
+      : null;
+  const [data, setData] = useState<WeatherAnalyzeResponse | null>(matchingInitial);
+  const [activeRouteId, setActiveRouteId] = useState<string | null>(
+    matchingInitial?.recommendation.recommended_route_id ??
+      matchingInitial?.routes[0]?.route_id ??
+      null
+  );
   const [heatmapHourIndex, setHeatmapHourIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<ApiClientError | null>(null);
-  const lastRequestKeyRef = useRef<string | null>(null);
+  const lastRequestKeyRef = useRef<string | null>(
+    matchingInitial ? `${journey!.journey_id}:${intervalMiles}` : null
+  );
   const inFlightKeyRef = useRef<string | null>(null);
 
   const runAnalysis = useCallback(

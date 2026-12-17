@@ -1,9 +1,11 @@
 import { CheckCircle2, Edit3, Loader2 } from "lucide-react";
+import type { TruckProfileInput } from "../../types/journey";
 import type { SelectedLocation } from "../../types/location";
 import { Button } from "../common/Button";
 import { Card } from "../common/Card";
 import { SectionHeader } from "../common/SectionHeader";
 import { StatusBadge } from "../common/StatusBadge";
+import { TruckProfileSummaryCard } from "./TruckProfileSummaryCard";
 
 export interface JourneyReviewProps {
   origin: SelectedLocation;
@@ -12,6 +14,7 @@ export interface JourneyReviewProps {
   departureTime: string;
   timezone: string;
   loadWeightLb: number;
+  truckProfile?: TruckProfileInput;
   isSubmitting: boolean;
   isFormValid: boolean;
   onEdit: () => void;
@@ -25,6 +28,7 @@ export function JourneyReview({
   departureTime,
   timezone,
   loadWeightLb,
+  truckProfile,
   isSubmitting,
   isFormValid,
   onEdit,
@@ -91,6 +95,10 @@ export function JourneyReview({
             Preserved for load-aware weather risk analysis
           </p>
         </div>
+
+        {truckProfile ? (
+          <TruckProfileSummaryCard truckProfile={truckProfile} />
+        ) : null}
       </div>
 
       <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#E2E8F0] pt-4">

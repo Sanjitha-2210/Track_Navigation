@@ -2,6 +2,7 @@ export type RiskLevel = "Low" | "Moderate" | "High" | "Severe" | "No Travel";
 
 export type NavItemId =
   | "overview"
+  | "truck-profiles"
   | "plan-journey"
   | "route-analysis"
   | "weather-intelligence"

@@ -25,6 +25,7 @@ class RouteGenerateRequestSerializer(serializers.Serializer):
         required=True, allow_blank=False, max_length=100
     )
     load_weight_lb = serializers.FloatField(required=True)
+    truck_profile = serializers.DictField(required=False, allow_null=True, default=None)
 
     def validate_load_weight_lb(self, value: float) -> float:
         weight = validate_finite_number(value, "load_weight_lb")

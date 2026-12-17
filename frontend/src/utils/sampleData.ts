@@ -13,6 +13,13 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Platform summary, system health, and Module 01 workspace.",
   },
   {
+    id: "truck-profiles",
+    label: "Truck Profiles",
+    path: "/truck-profiles",
+    description:
+      "Save, edit, and manage reusable fleet truck dimensions, weights, and axle specs.",
+  },
+  {
     id: "plan-journey",
     label: "Plan a Journey",
     path: "/plan-journey",

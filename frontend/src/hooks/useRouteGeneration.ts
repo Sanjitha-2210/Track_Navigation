@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { generateRoutes, selectRoute } from "../services/routeService";
 import type { ApiClientError } from "../types/api";
 import type { ValidatedJourney } from "../types/journey";
@@ -17,8 +17,12 @@ export function useRouteGeneration(journey: ValidatedJourney | null) {
     null
   );
   const [truckNotice, setTruckNotice] = useState<string>(
-    "Routes are based on standard road-routing data. Truck-specific road restrictions have not yet been verified."
+    "Evaluating truck-aware routing and road restrictions..."
   );
+  const [routingProvider, setRoutingProvider] = useState<string | null>(null);
+  const [routingMode, setRoutingMode] = useState<string | null>(null);
+  const [verificationStatus, setVerificationStatus] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
   const [expandedRouteId, setExpandedRouteId] = useState<string | null>(null);
 
@@ -30,43 +34,113 @@ export function useRouteGeneration(journey: ValidatedJourney | null) {
   const [confirmedSelection, setConfirmedSelection] =
     useState<RouteSelectResponse | null>(null);
 
-  const runGeneration = useCallback(async () => {
-    if (!journey) return;
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const requestSeqRef = useRef(0);
+  const inFlightJourneyIdRef = useRef<string | null>(null);
 
-    setIsLoading(true);
-    setError(null);
-    setConfirmedSelection(null);
-    setConfirmError(null);
-
-    try {
-      const data = await generateRoutes(journey);
-      setRoutes(data.routes);
-      setComparison(data.comparison);
-      setAlternativesNotice(data.alternatives_notice);
-      if (data.truck_notice) {
-        setTruckNotice(data.truck_notice);
+  const runGeneration = useCallback(
+    async (force = false) => {
+      if (!journey) return;
+      if (!force && inFlightJourneyIdRef.current === journey.journey_id) {
+        return;
       }
-      const defaultId =
-        data.comparison?.preliminary_recommended_route_id ??
-        data.routes[0]?.route_id ??
-        null;
-      setSelectedRouteId(defaultId);
-    } catch (err) {
+
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      const seq = ++requestSeqRef.current;
+      inFlightJourneyIdRef.current = journey.journey_id;
+
+      // Clear stale results immediately so old routes are never shown as new
       setRoutes([]);
       setComparison(null);
       setSelectedRouteId(null);
-      setError(err as ApiClientError);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [journey]);
+      setWarnings([]);
+      setIsLoading(true);
+      setError(null);
+      setConfirmedSelection(null);
+      setConfirmError(null);
+
+      try {
+        const data = await generateRoutes(journey, {
+          signal: controller.signal,
+        });
+        if (seq !== requestSeqRef.current || controller.signal.aborted) {
+          return;
+        }
+        const validRoutes = Array.isArray(data.routes)
+          ? data.routes.filter(
+              (r) =>
+                r &&
+                typeof r.route_id === "string" &&
+                r.geometry?.type === "LineString" &&
+                Array.isArray(r.geometry.coordinates) &&
+                r.geometry.coordinates.length >= 2
+            )
+          : [];
+
+        if (validRoutes.length === 0 && data.routes.length > 0) {
+          setError({
+            kind: "server",
+            message: "Routing engine returned incomplete route geometry.",
+          });
+          return;
+        }
+
+        setRoutes(validRoutes);
+        setComparison(data.comparison);
+        setAlternativesNotice(data.alternatives_notice);
+        setRoutingProvider(data.routing_provider ?? validRoutes[0]?.provider ?? null);
+        setRoutingMode(data.routing_mode ?? validRoutes[0]?.routing_mode ?? null);
+        setVerificationStatus(data.restriction_verification_status ?? null);
+        setWarnings(Array.isArray(data.warnings) ? data.warnings : []);
+        if (data.truck_notice) {
+          setTruckNotice(data.truck_notice);
+        }
+        const defaultId =
+          data.recommended_route_id ??
+          data.comparison?.preliminary_recommended_route_id ??
+          validRoutes[0]?.route_id ??
+          null;
+        setSelectedRouteId(defaultId);
+      } catch (err) {
+        if (seq !== requestSeqRef.current) {
+          return;
+        }
+        const clientErr = err as ApiClientError;
+        if (clientErr.kind === "cancelled") {
+          return;
+        }
+        setRoutes([]);
+        setComparison(null);
+        setSelectedRouteId(null);
+        setError(clientErr);
+      } finally {
+        if (inFlightJourneyIdRef.current === journey.journey_id) {
+          inFlightJourneyIdRef.current = null;
+        }
+        if (seq === requestSeqRef.current) {
+          setIsLoading(false);
+        }
+      }
+    },
+    [journey]
+  );
 
   useEffect(() => {
-    void runGeneration();
+    void runGeneration(false);
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      inFlightJourneyIdRef.current = null;
+    };
   }, [runGeneration]);
 
   const confirmSelectedRoute = useCallback(async () => {
-    if (!journey || !selectedRouteId) return null;
+    if (!journey || !selectedRouteId || isConfirming) return null;
 
     setIsConfirming(true);
     setConfirmError(null);
@@ -82,7 +156,7 @@ export function useRouteGeneration(journey: ValidatedJourney | null) {
     } finally {
       setIsConfirming(false);
     }
-  }, [journey, selectedRouteId]);
+  }, [journey, selectedRouteId, isConfirming]);
 
   const selectedRoute =
     routes.find((r) => r.route_id === selectedRouteId) ?? null;
@@ -92,6 +166,10 @@ export function useRouteGeneration(journey: ValidatedJourney | null) {
     comparison,
     alternativesNotice,
     truckNotice,
+    routingProvider,
+    routingMode,
+    verificationStatus,
+    warnings,
     selectedRouteId,
     setSelectedRouteId,
     selectedRoute,
@@ -102,7 +180,7 @@ export function useRouteGeneration(journey: ValidatedJourney | null) {
     isConfirming,
     confirmError,
     confirmedSelection,
-    retry: runGeneration,
+    retry: () => runGeneration(true),
     confirmSelectedRoute,
   };
 }

@@ -14,7 +14,7 @@ export interface ApiErrorDetail {
 }
 
 export interface ApiClientError {
-  kind: "network" | "timeout" | "server" | "unknown";
+  kind: "network" | "timeout" | "server" | "cancelled" | "unknown";
   message: string;
   status?: number;
   detail?: ApiErrorDetail;

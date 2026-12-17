@@ -1,16 +1,21 @@
+import { useEffect } from "react";
 import { CloudSun, ShieldAlert } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useActiveJourney } from "../context/ActiveJourneyContext";
 import {
   Button,
   Card,
   EmptyState,
   ErrorState,
   LoadingState,
+  StatusBadge,
 } from "../components/common";
 import { RouteSummary } from "../components/routes";
 import {
   CheckpointTimeline,
   ForecastHeatmapSlider,
+  RouteDetailPanel,
+  RouteRestrictionsCard,
   RouteSafetyComparison,
   WeatherRiskMap,
 } from "../components/weather";
@@ -18,18 +23,37 @@ import { useWeatherAnalysis } from "../hooks/useWeatherAnalysis";
 import type { ValidatedJourney } from "../types/journey";
 import type { RouteOption } from "../types/route";
 
+import type { WeatherAnalyzeResponse } from "../types/weather";
+
 export function WeatherIntelligencePage() {
   const location = useLocation();
   const navigate = useNavigate();
+  const {
+    activeJourney,
+    activeRoutes,
+    selectedRoute,
+    weatherAnalysis,
+    setActiveJourney,
+    setWeatherAnalysis,
+  } = useActiveJourney();
   const state = location.state as {
     validatedJourney?: ValidatedJourney;
     selectedRoute?: RouteOption;
     routes?: RouteOption[];
+    weatherAnalysis?: WeatherAnalyzeResponse;
   } | null;
 
-  const journey = state?.validatedJourney ?? null;
+  const journey = state?.validatedJourney ?? activeJourney;
   const routes =
-    state?.routes ?? (state?.selectedRoute ? [state.selectedRoute] : undefined);
+    state?.routes ??
+    (state?.selectedRoute
+      ? [state.selectedRoute]
+      : activeRoutes.length > 0
+      ? activeRoutes
+      : selectedRoute
+      ? [selectedRoute]
+      : undefined);
+  const precomputedAnalysis = state?.weatherAnalysis ?? weatherAnalysis;
 
   const {
     intervalMiles,
@@ -43,7 +67,19 @@ export function WeatherIntelligencePage() {
     isLoading,
     error,
     retry,
-  } = useWeatherAnalysis(journey, routes);
+  } = useWeatherAnalysis(journey, routes, precomputedAnalysis);
+
+  useEffect(() => {
+    if (journey && activeJourney?.journey_id !== journey.journey_id) {
+      setActiveJourney(journey);
+    }
+  }, [journey, activeJourney?.journey_id, setActiveJourney]);
+
+  useEffect(() => {
+    if (data) {
+      setWeatherAnalysis(data);
+    }
+  }, [data, setWeatherAnalysis]);
 
   if (!journey) {
     return (
@@ -85,10 +121,32 @@ export function WeatherIntelligencePage() {
             Weather Intelligence &amp; Risk Analysis
           </h1>
           <p className="text-sm text-[#475569]">
-            Live Open-Meteo forecasts evaluated against your{" "}
+            Forecasts evaluated against your{" "}
             <strong>{journey.load_weight_lb.toLocaleString("en-US")} lb</strong>{" "}
             truck load.
           </p>
+          {data ? (
+            <div className="pt-1">
+              <StatusBadge
+                label={
+                  data.provider_status === "UNAVAILABLE" ||
+                  data.weather_provider === "none"
+                    ? "Weather data unavailable — risk UNKNOWN"
+                    : data.fallback_used || data.weather_provider === "weatherapi"
+                    ? "Weather source: WeatherAPI (Fallback)"
+                    : "Weather source: Open-Meteo"
+                }
+                tone={
+                  data.provider_status === "UNAVAILABLE" ||
+                  data.weather_provider === "none"
+                    ? "neutral"
+                    : data.fallback_used || data.weather_provider === "weatherapi"
+                    ? "warning"
+                    : "success"
+                }
+              />
+            </div>
+          ) : null}
         </header>
 
         {/* Configurable 10 / 25 / 50 mile checkpoint interval */}
@@ -128,11 +186,18 @@ export function WeatherIntelligencePage() {
       ) : data && activeRoute ? (
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-            <div className="xl:col-span-2">
+            <div className="xl:col-span-2 space-y-6">
               <WeatherRiskMap
                 origin={journey.origin}
                 destination={journey.destination}
                 route={activeRoute}
+                routes={data.routes}
+                recommendedRouteId={data.recommendation.recommended_route_id}
+                onSelectRoute={setActiveRouteId}
+              />
+              <RouteDetailPanel
+                route={activeRoute}
+                recommendation={data.recommendation}
               />
             </div>
 
@@ -159,6 +224,10 @@ export function WeatherIntelligencePage() {
               </Button>
             </div>
           </div>
+
+          {activeRoute.restrictions ? (
+            <RouteRestrictionsCard restrictions={activeRoute.restrictions} />
+          ) : null}
 
           <ForecastHeatmapSlider
             hours={data.heatmap_hours}

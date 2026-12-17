@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 
 import requests
 from django.core.cache import cache
-from django.test import SimpleTestCase
+from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
 
@@ -82,7 +82,7 @@ THREE_ROUTE_OSRM_RESPONSE = {
 }
 
 
-class RouteEndpointsTests(SimpleTestCase):
+class RouteEndpointsTests(TestCase):
     """Verify OSRM route generation, comparison, ETA, and selection."""
 
     def setUp(self) -> None:

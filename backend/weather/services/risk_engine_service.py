@@ -253,49 +253,9 @@ def analyze_route_weather_and_risk(
 
 
 def recommend_safest_route(analyzed_routes: list[dict[str, Any]]) -> dict[str, Any]:
-    """Priority-based recommendation: eligible -> severe mi -> high mi -> avg risk -> duration."""
-    if not analyzed_routes:
-        return {
-            "recommended_route_id": None,
-            "route_name": None,
-            "reason": "No routes available for recommendation.",
-        }
-
-    ranked = sorted(
-        analyzed_routes,
-        key=lambda r: (
-            0 if r["risk_summary"]["eligible"] else 1,
-            r["risk_summary"]["no_travel_miles"],
-            r["risk_summary"]["severe_risk_miles"],
-            r["risk_summary"]["high_risk_miles"],
-            r["risk_summary"]["average_risk_score"],
-            r["duration_seconds"],
-        ),
+    """Delegate to Module 07 deterministic route recommendation engine."""
+    from weather.services.route_recommendation_service import (
+        recommend_route_from_assessments,
     )
-    best = ranked[0]
-    rs = best["risk_summary"]
 
-    if rs["eligible"]:
-        reason = (
-            f"Recommended as the safest eligible corridor ({rs['overall_risk_level']} peak risk, "
-            f"avg score {rs['average_risk_score']}/100, {rs['severe_risk_miles']} severe mi, "
-            f"{rs['high_risk_miles']} high-risk mi)."
-        )
-    else:
-        reason = (
-            f"All routes encounter No Travel conditions; {best['route_name']} has the fewest "
-            f"No Travel miles ({rs['no_travel_miles']} mi). Delay departure if possible."
-        )
-
-    return {
-        "recommended_route_id": best["route_id"],
-        "route_name": best["route_name"],
-        "reason": reason,
-        "ranking_criteria": [
-            "1. Route eligibility (0 No Travel miles)",
-            "2. Lowest Severe-risk miles",
-            "3. Lowest High-risk miles",
-            "4. Lowest average risk score",
-            "5. Shortest travel duration",
-        ],
-    }
+    return recommend_route_from_assessments(analyzed_routes)

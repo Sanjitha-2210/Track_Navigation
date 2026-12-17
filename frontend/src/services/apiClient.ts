@@ -23,8 +23,22 @@ export const apiClient: AxiosInstance = axios.create({
 });
 
 export function normalizeApiError(error: unknown): ApiClientError {
+  if (axios.isCancel(error)) {
+    return {
+      kind: "cancelled",
+      message: "Request was cancelled.",
+    };
+  }
+
   if (axios.isAxiosError(error)) {
     const axiosError = error as AxiosError<{ error?: ApiErrorDetail }>;
+
+    if (axiosError.code === "ERR_CANCELED") {
+      return {
+        kind: "cancelled",
+        message: "Request was cancelled.",
+      };
+    }
 
     if (axiosError.code === "ECONNABORTED") {
       return {
